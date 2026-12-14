@@ -1,0 +1,11 @@
+# The Rust compiler of this repository: local builds and test suites use the
+# same release as the images (Dockerfile `FROM rust:1.100.1-bookworm`). Bump
+# both together; Deploy's provisioning/tests/test-rust-toolchain-pin.sh checks
+# that every repository and every Dockerfile name the same release.
+#
+# No components or targets are listed: the official image carries the minimal
+# profile, and rustup would download anything listed here during every image
+# build. Install clippy, rustfmt or a target locally with
+# `rustup component add …` / `rustup target add …`.
+[toolchain]
+channel = "1.100.1"
