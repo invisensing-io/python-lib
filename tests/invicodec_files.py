@@ -9,7 +9,10 @@ writes the fixtures of ``assets/invicodec`` again::
     python tests/invicodec_files.py
 
 They are there to stay readable: files recorded today must open with every
-later version. Do not write them again because a test fails.
+later version. Do not write them again because a test fails. The two
+``recorder_*.h5`` were written by the recorder's own library (Audace-Lib
+f8a3259, ``open_stream_writer_with``) from the same samples, 300 lines of 40
+positions; this script leaves them alone.
 """
 
 from __future__ import annotations
@@ -91,7 +94,8 @@ def digest(samples: np.ndarray) -> str:
 
 def write_fixtures() -> None:
     ASSETS.mkdir(exist_ok=True)
-    expected = {}
+    table = ASSETS / "expected.json"
+    expected = json.loads(table.read_text()) if table.exists() else {}
     # Two bands of 64 lines and one of 22; the last chunk of a line is partial.
     for name, samples, stored in [
         ("raw", raw_samples(150, 120), lambda x: x),
@@ -103,7 +107,7 @@ def write_fixtures() -> None:
             "shape": list(samples.shape),
             "sha256": digest(stored(samples)),
         }
-    (ASSETS / "expected.json").write_text(json.dumps(expected, indent=2) + "\n")
+    table.write_text(json.dumps(expected, indent=2) + "\n")
 
 
 if __name__ == "__main__":

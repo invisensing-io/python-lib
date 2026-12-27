@@ -57,7 +57,7 @@ def test_phase_is_the_rounded_phase_bit_for_bit(tmp_path, chunks):
     assert np.abs(got[finite].astype(float) - samples[finite]).max() <= 2.0**-14
 
 
-@pytest.mark.parametrize("name", ["raw.h5", "phase.h5"])
+@pytest.mark.parametrize("name", ["raw.h5", "phase.h5", "recorder_raw.h5", "recorder_phase.h5"])
 def test_the_files_of_the_first_release_still_open(name):
     expected = json.loads((ic.ASSETS / "expected.json").read_text())[name]
     with File(ic.ASSETS / name) as f:
@@ -66,6 +66,15 @@ def test_the_files_of_the_first_release_still_open(name):
         assert ic.digest(f.read_all()) == expected["sha256"]
         f.rewind()
         assert ic.digest(np.stack(list(f))) == expected["sha256"]
+
+
+def test_a_recorded_file_holds_the_samples_and_its_metadata():
+    with File(ic.ASSETS / "recorder_raw.h5") as f:
+        assert (f.mode, f.format_version, f.card) == (Mode.RAW, 1, "p21")
+        assert _same(f.read_all(), ic.raw_samples(300, 40))
+    with File(ic.ASSETS / "recorder_phase.h5") as f:
+        assert (f.mode, f.content_type_name) == (Mode.PHASE, "dui_coherent_phase")
+        assert _same(f.read_all(), ic.rounded(ic.phase_samples(300, 40)))
 
 
 # ── The name of the compression ───────────────────────────────────────────

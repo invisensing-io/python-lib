@@ -14,5 +14,21 @@
       120
     ],
     "sha256": "d0c268c316c9022fa8d97345e4f0cf61870c379ff519768e6e3aedd234762b14"
+  },
+  "recorder_raw.h5": {
+    "compression": "INVICODEC_RAW",
+    "shape": [
+      300,
+      40
+    ],
+    "sha256": "d401e505edb42873043041ffbef5da531cb684981c2b9cdc168d8a7800c3d5a6"
+  },
+  "recorder_phase.h5": {
+    "compression": "INVICODEC_PHASE",
+    "shape": [
+      300,
+      40
+    ],
+    "sha256": "92f96e00064afe3a28a32dcf25e9e61ea017a272c9ef98e78a929b1b05709ff8"
   }
 }
