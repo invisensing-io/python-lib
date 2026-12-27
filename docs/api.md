@@ -196,3 +196,12 @@ Bits of the header's `time_flags` (bytes 100..104, `Header.time_flags`).
 |---|---|---|
 | `TIME_FLAG_MAP_V1` | `1` | Wire streams: the acquisition published a time map for the run |
 | `TIME_FLAG_CORRECTED` | `2` | Files: the header's start time is the corrected time of the first line (`Header.time_corrected`) |
+
+## HDF5 filter
+
+`HDF5_PLUGIN_PATH` (`str`) is the folder of the HDF5 filter of inviCodec, for
+the environment variable of the same name of the programs that read HDF5 files
+without this package (MATLAB, HDFView, h5dump). `None` when the package was
+built from source without the filter. In Python nothing has to be set:
+`import invisensing` gives the filter to `h5py` (see the
+[Guide](guide.md#invicodec-outside-file-since-190)).

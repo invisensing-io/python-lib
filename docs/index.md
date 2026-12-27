@@ -26,8 +26,8 @@ pip install invisensing
 ```
 
 That's it. Every supported file format (DAT, HDF5, TDMS, SEG-Y) works
-out of the box. The default install pulls in `numpy`, `h5py`,
-`npTDMS`, and `segyio`. Pre-built wheels ship for **CPython
+out of the box, compressed HDF5 included. The default install pulls in
+`numpy`, `h5py`, `hdf5plugin`, `npTDMS`, and `segyio`. Pre-built wheels ship for **CPython
 3.9–3.14** on:
 
 - Linux x86_64 + aarch64
@@ -36,7 +36,8 @@ out of the box. The default install pulls in `numpy`, `h5py`,
 
 Intel-Mac users install via the same command — `pip` falls back to
 compiling from the source distribution, which needs a Rust toolchain
-(`rustup` one-liner).
+(`rustup` one-liner) and `git`: the build fetches the HDF5 filter of
+[inviCodec](https://github.com/invisensing-io/inviCodecs).
 
 > The format extras (`pip install invisensing[hdf5]` etc.) are still
 > recognised for backwards compatibility but are no-ops now — every

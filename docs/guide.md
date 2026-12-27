@@ -133,7 +133,7 @@ with File("acquisition.dat") as f:
     f.spatial_step_m         # metres between two positions
     f.temporal_step_s        # seconds between two lines
     f.sibling_path           # the other file of a split pair, or None
-    f.compression            # HDF5: "NONE" / "ZSTD" / "ZSTD_LOSSY_1E4"
+    f.compression            # HDF5: "NONE", "INVICODEC_RAW", "INVICODEC_PHASE", "ZSTD", "ZSTD_LOSSY_1E4"
     f.trailing_bytes         # DAT cut mid-line: bytes not read (0 normally)
     f.dtype                  # numpy dtype of the wire samples
     f.shape                  # (num_lines, line_size)
@@ -468,9 +468,9 @@ pass back to an extractor (`f.get_phase(block)`) is taken as read — it is
 never converted twice. On a file of phase/amplitude pairs (written before
 data format v1) only the phase lanes are converted; `get_amplitude()` is
 the amplitude as stored, and `f.unit` reads `"nm/m+count"`.
-`quantization_step_rad` and `quantization_max_error_rad` of a
-`ZSTD_LOSSY_1E4` file stay in radians (times `nanostrain_per_rad` they are
-in nm/m). `export_dat()` writes the file's own samples, in radians.
+`quantization_step_rad` and `quantization_max_error_rad` of an
+`INVICODEC_PHASE` or `ZSTD_LOSSY_1E4` file stay in radians (times
+`nanostrain_per_rad` they are in nm/m). `export_dat()` writes the file's own samples, in radians.
 
 **Precision.** The factor `NANOSTRAIN_PER_RAD_METRE / gauge_length_m` is
 computed once in float64 and rounded once to float32; each phase sample
@@ -629,11 +629,57 @@ Audace release that writes it), and `light_speed_in_fiber_m_s` (u32) with
 2·10⁸ m/s). Lines are read slice by slice: a multi-GB capture never has
 to fit in RAM.
 
-Recordings written with the FileWriter's `compression = ZSTD` store the
-dataset in chunks through the standard pipeline byte shuffle + zstd
-(HDF5 filter 32015). `invisensing` imports `hdf5plugin`, a dependency,
-so they open like any other file; outside it, run `import hdf5plugin`
-before opening one with `h5py`, or the file does not open.
+The FileWriter can compress the dataset, in chunks. `f.compression` names
+the setting it was written with, read from the filter of the dataset itself:
+
+| `f.compression` | HDF5 filter | Samples |
+|---|---|---|
+| `"NONE"` | none | as acquired |
+| `"INVICODEC_RAW"` | inviCodec, 48213 | `int16`, as acquired (lossless) |
+| `"INVICODEC_PHASE"` | inviCodec, 48213 | `float32` phase rounded to a multiple of 2⁻¹³ rad |
+| `"ZSTD"` | byte shuffle + zstd, 32015 | as acquired (lossless) |
+| `"ZSTD_LOSSY_1E4"` | byte shuffle + zstd, 32015 | `float32` phase rounded likewise |
+
+On a rounded phase, `f.quantization_step_rad` is the grid (2⁻¹³ rad) and
+`f.quantization_max_error_rad` the largest difference with the acquired
+sample (2⁻¹⁴ rad, 0.000061); both are `None` when the samples are exact.
+
+They all open like any other file: `invisensing` brings both filters.
+
+#### inviCodec outside `File` (since 1.9.0)
+
+[inviCodec](https://github.com/invisensing-io/inviCodecs) is Invisensing's own
+compression for DAS recordings. Its HDF5 filter is a library in this package,
+in the folder `invisensing.HDF5_PLUGIN_PATH`.
+
+- **`h5py` alone**: `import invisensing` is enough, before or after
+  `import h5py`. Without it, `h5py` refuses the samples with `OSError: Can't
+  synchronously read data (can't open directory …)`.
+- **MATLAB, HDFView, h5dump**, any program built on HDF5 1.10 or newer: set
+  the environment variable `HDF5_PLUGIN_PATH` to that folder, then start the
+  program from the same terminal.
+- **Speed**: a chunk holds up to 256 lines, and HDF5 decodes a whole chunk to
+  read one line of it. `File` keeps the chunks around the cursor decoded, so
+  reading line by line costs what `read_all()` costs. With `h5py` alone, read
+  whole chunks at a time:
+
+```python
+import h5py, invisensing
+
+with h5py.File("raw/2026-11-03_10-00-00.h5") as f:
+    samples = f["acoustic_data"]
+    lines = samples.chunks[0]
+    for start in range(0, len(samples), lines):
+        process(samples[start : start + lines])
+```
+
+- **A damaged chunk is an error**, never wrong samples: each one carries a
+  checksum of what it decodes to.
+- **A package without the filter** (built from source without network) opens
+  every other file, and says what to do when it meets one of these.
+
+For a zstd file outside `File`, run `import hdf5plugin` before opening it with
+`h5py`, or the file does not open.
 
 ### TDMS — via `npTDMS`
 
@@ -716,6 +762,8 @@ fired at an inexact rate is refused: a DAT never carries one.
   libraries; the de-interleave step always runs through the same
   Rust kernels, so channel-extraction perf doesn't depend on the
   source format.
+- Reading an inviCodec file line by line decodes each chunk once: one line
+  of chunks (at most 256 MB) stays decoded around the cursor.
 - The phase to strain conversion (`phase_unit="nanostrain"`) is one
   in-place multiply per sample with AVX-512F / AVX2 kernels chosen at run
   time, bit-identical to the scalar loop (see above); the strain rate

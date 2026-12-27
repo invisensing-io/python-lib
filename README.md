@@ -49,8 +49,8 @@ pip install invisensing
 That's it — every supported file format (DAT, HDF5, TDMS, SEG-Y) works
 out of the box. The default install pulls in `numpy`, `h5py`,
 `hdf5plugin`, `npTDMS`, and `segyio` so any file written by the Audace
-FileWriter — HDF5 compressed with zstd included — can be opened
-without further setup.
+FileWriter — HDF5 compressed with inviCodec or with zstd included — can be
+opened without further setup.
 
 Wheels are built from a Rust extension; `pip` handles the native build
 transparently. No Rust toolchain is required for end users.
@@ -283,8 +283,8 @@ with File("acquisition.dat") as f:
     f.spatial_step_m            # metres between two positions
     f.temporal_step_s           # seconds between two lines
     f.sibling_path              # the other file of a split pair, or None
-    f.compression               # HDF5: "NONE" / "ZSTD" / "ZSTD_LOSSY_1E4"; None otherwise
-    f.quantization_max_error_rad  # ZSTD_LOSSY_1E4 bound (rad), else None
+    f.compression               # HDF5: "NONE" / "INVICODEC_RAW" / "INVICODEC_PHASE" / "ZSTD" / "ZSTD_LOSSY_1E4"
+    f.quantization_max_error_rad  # INVICODEC_PHASE, ZSTD_LOSSY_1E4: bound (rad), else None
     f.trailing_bytes            # DAT cut mid-line: bytes not read (0 normally)
     f.dtype                     # numpy dtype of the wire samples
     f.shape                     # (num_lines, line_size)
@@ -534,8 +534,9 @@ strain [nm/m] = phase [rad] / gauge_length_m [m] × NANOSTRAIN_PER_RAD_METRE
   path). The dtype stays `float32`.
 - On a file of phase/amplitude pairs (written before data format v1) only
   the phases are converted; the amplitude is left as stored.
-- `quantization_step_rad` / `quantization_max_error_rad` (`ZSTD_LOSSY_1E4`)
-  stay in radians: times `nanostrain_per_rad`, they are in nm/m.
+- `quantization_step_rad` / `quantization_max_error_rad` (`INVICODEC_PHASE`,
+  `ZSTD_LOSSY_1E4`) stay in radians: times `nanostrain_per_rad`, they are in
+  nm/m.
 - `export_dat` still writes the file's own samples, in radians.
 - `phase_unit="rad"`, the default, reads every file exactly as before.
 
@@ -661,6 +662,42 @@ The legacy class delegates to the same Rust-backed implementation as
 the modern `File`, so legacy scripts run at the new speed without any
 modification.
 
+## Compressed HDF5 files (inviCodec since 1.9.0)
+
+The FileWriter can compress an HDF5 as it records. `File.compression` names
+how, and the samples come back the same way in every case:
+
+| `f.compression` | Samples | What is stored |
+|---|---|---|
+| `"NONE"` | any | the samples |
+| `"INVICODEC_RAW"` | `int16`, as digitised | every bit, lossless |
+| `"INVICODEC_PHASE"` | `float32` phase, rad | the phase rounded to a multiple of 2⁻¹³ rad: at most 0.000061 rad away |
+| `"ZSTD"` | any | every bit, lossless |
+| `"ZSTD_LOSSY_1E4"` | `float32` phase, rad | the phase rounded as above |
+
+[inviCodec](https://github.com/invisensing-io/inviCodecs) is Invisensing's own
+compression for DAS recordings, open source. Its HDF5 filter comes with this
+package, and `import invisensing` gives it to `h5py`, which then reads these
+files too:
+
+```python
+import h5py, invisensing
+
+with h5py.File("raw/2026-11-03_10-00-00.h5") as f:
+    block = f["acoustic_data"][:256]
+```
+
+**MATLAB, HDFView, h5dump** and any other program built on HDF5 1.10 or newer
+load the same filter from a folder. Print it:
+
+```bash
+python -c "import invisensing; print(invisensing.HDF5_PLUGIN_PATH)"
+```
+
+then set the environment variable `HDF5_PLUGIN_PATH` to that folder and start
+the program from the same terminal (on Windows, set the variable for your
+account and start the program again).
+
 ## Performance & safety
 
 ### Performance
@@ -684,6 +721,10 @@ into a numpy array in Python.
   Python libraries (themselves C-backed). The de-interleave step
   always runs through the same Rust kernels, regardless of the source
   format — channel extraction perf doesn't depend on the file format.
+- **inviCodec files, line by line**: a chunk holds up to 256 lines, so the
+  `File` keeps the chunks around the cursor decoded (one line of chunks, at
+  most 256 MB). Iterating costs what `read_all()` costs, one decode of each
+  chunk.
 - **Zero allocation on the hot path** in the channel extractors: each
   call returns a single freshly-allocated numpy array; no intermediate
   scratch buffers, no per-row copies.
@@ -764,6 +805,13 @@ pip install maturin
 maturin develop --release        # local dev install
 maturin build  --release         # build a wheel for distribution
 ```
+
+The build fetches [inviCodecs](https://github.com/invisensing-io/inviCodecs)
+with git, at the commit named in `build.rs`, and compiles its HDF5 filter
+(Rust 1.97 or later). Without network it builds a package without the filter
+and says so in a warning; `File` then says it again when it opens a file
+compressed with inviCodec. `INVICODECS_DIR=<folder>` builds the filter from a
+local copy of that repository.
 
 The Rust crate lives in [`src/lib.rs`](https://github.com/invisensing-io/python-lib/blob/master/src/lib.rs) and the Python
 facade in [`python/invisensing/`](https://github.com/invisensing-io/python-lib/tree/master/python/invisensing).

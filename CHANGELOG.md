@@ -4,6 +4,44 @@ Changes to the `invisensing` package, one section per version published on
 PyPI. Each section lists what a script written for the previous version may
 see differently, then what is new.
 
+## 1.9.0
+
+Reads the HDF5 files the Audace FileWriter compresses with
+[inviCodec](https://github.com/invisensing-io/inviCodecs), Invisensing's own
+compression for DAS recordings: `INVICODEC_RAW` (`int16` samples, lossless)
+and `INVICODEC_PHASE` (`float32` phase rounded to a multiple of 2⁻¹³ rad, at
+most 0.000061 rad away). They open like any other file: nothing to install or
+to set.
+
+### Changed — behaviour that differs from 1.8.0
+
+- **`import invisensing` imports `h5py`**, to give it the filter. 1.8.0
+  imported it with the first HDF5 file. An import takes about 0.05 s more.
+- `File.compression` may read `"INVICODEC_RAW"` or `"INVICODEC_PHASE"`. Every
+  other file reads as before, samples and names.
+
+### Added
+
+- **The HDF5 filter of inviCodec**, a library in every wheel (0.8 to 1.5 MB).
+  Once `invisensing` is imported, `h5py` alone reads these files too.
+- **`invisensing.HDF5_PLUGIN_PATH`**, the folder of that library: put it in the
+  environment variable of the same name for MATLAB, HDFView, h5dump and any
+  other program built on HDF5 1.10 or newer.
+- `File.quantization_step_rad` and `File.quantization_max_error_rad` say the
+  rounding of an `INVICODEC_PHASE` file.
+- Reading such a file line by line (`for line in f`, `read_lines(1)`) decodes
+  each chunk once: the lines around the cursor stay decoded, at most 256 MB,
+  until the file is closed.
+- A damaged chunk raises `OSError` with the lines that cannot be read.
+
+### Building from source
+
+- Needs `git` and network, to fetch inviCodecs at the commit `build.rs` names,
+  and Rust 1.97 for its filter. Without them the package is built without the
+  filter: a warning at the build, and an `ImportError` that says what to do
+  when a file needs it. `INVICODECS_DIR=<folder>` builds it from a local copy.
+- Needs maturin 1.12.1 or later (`pip` fetches it).
+
 ## 1.8.0
 
 Reads the node's clock at the run's START, which every HDF5 file of the
