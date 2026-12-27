@@ -50,6 +50,9 @@ jobs:
           args: --release --out dist --interpreter 3.9 3.10 3.11 3.12 3.13 3.14
           manylinux: 2014
           sccache: true
+      - name: The wheels hold the inviCodec HDF5 plugin
+        shell: bash
+        run: python tools/check_wheel.py dist/*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: wheels-linux-${{ matrix.target }}
@@ -75,6 +78,9 @@ jobs:
           target: ${{ matrix.target }}
           args: --release --out dist --interpreter python${{ matrix.python }}
           sccache: true
+      - name: The wheels hold the inviCodec HDF5 plugin
+        shell: bash
+        run: python tools/check_wheel.py dist/*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: wheels-macos-${{ matrix.target }}-py${{ matrix.python }}
@@ -99,6 +105,9 @@ jobs:
           target: x86_64
           args: --release --out dist --interpreter python${{ matrix.python }}
           sccache: true
+      - name: The wheels hold the inviCodec HDF5 plugin
+        shell: bash
+        run: python tools/check_wheel.py dist/*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: wheels-windows-py${{ matrix.python }}
