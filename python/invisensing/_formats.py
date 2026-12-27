@@ -38,6 +38,7 @@ from typing import Optional
 
 import numpy as np
 
+from . import _invicodec
 from ._core import (
     CONTENT_TYPE_NAMES,
     DatReader,
@@ -268,6 +269,10 @@ class _DatBackend:
 
 _ZSTD_FILTER_ID = "32015"
 
+#: Largest band of chunks `_Hdf5Backend` keeps decoded. A recording of 40 km
+#: of fibre has bands of 25 to 100 MB; a file with larger ones reads as before.
+_BAND_LIMIT_BYTES = 256_000_000
+
 _U32_MAX = 0xFFFF_FFFF
 _I64_MAX = 0x7FFF_FFFF_FFFF_FFFF
 
@@ -465,13 +470,22 @@ def _analog_trigger(attrs):
     )
 
 
-def _hdf5_compression(filters: set, quantization_step_rad: Optional[float]) -> str:
+def _hdf5_compression(
+    filters: dict, quantization_step_rad: Optional[float], attribute: Optional[str]
+) -> str:
     """The FileWriter ``compression`` setting an HDF5 was written with, from
-    its dataset's filter pipeline: ``"NONE"`` (no filter), ``"ZSTD"`` (zstd,
-    filter 32015, lossless) or ``"ZSTD_LOSSY_1E4"`` (the same pipeline with
-    the phase rounded, said by ``quantization_step_rad``). A pipeline no
-    Audace writer makes is reported by its filter names (``"gzip+shuffle"``).
+    its dataset's filter pipeline: ``"NONE"`` (no filter), ``"INVICODEC_RAW"``
+    or ``"INVICODEC_PHASE"`` (the codec is an option of the filter),
+    ``"ZSTD"`` (zstd, filter 32015, lossless) or ``"ZSTD_LOSSY_1E4"`` (the
+    same pipeline with the phase rounded, said by ``quantization_step_rad``).
+    A pipeline no Audace writer makes is reported by its filter names
+    (``"gzip+shuffle"``). The file's ``compression`` ``attribute`` only names
+    a codec this package does not know: it says what was asked for, and a
+    stream the codec does not cover is written uncompressed.
     """
+    codec = _invicodec.name_of(filters, attribute)
+    if codec is not None:
+        return codec
     if _ZSTD_FILTER_ID in filters:
         return "ZSTD_LOSSY_1E4" if quantization_step_rad is not None else "ZSTD"
     if not filters:
@@ -487,13 +501,13 @@ def _read_time_axis(attrs) -> Optional[_TimeAxis]:
     return _TimeAxis(attrs)
 
 
-def _filter_ids(dataset) -> set:
-    """Filter names / ids of an h5py dataset's pipeline, as strings (a filter
-    h5py has no name for, such as zstd, appears as its numeric id)."""
+def _filters(dataset) -> dict:
+    """The filters of an h5py dataset's pipeline: names (the numeric id, as a
+    string, of a filter h5py has no name for, such as zstd) and options."""
     try:
-        return {str(k) for k in dataset._filters}
+        return {str(k): v for k, v in dataset._filters.items()}
     except Exception:
-        return set()
+        return {}
 
 
 class _Hdf5Backend:
@@ -520,7 +534,13 @@ class _Hdf5Backend:
             hdf5plugin = None
         self._file = h5py.File(str(path), "r")
         self._dataset = self._file["acoustic_data"]
-        if hdf5plugin is None and _ZSTD_FILTER_ID in _filter_ids(self._dataset):
+        filters = _filters(self._dataset)
+        try:
+            _invicodec.require(path, filters)
+        except ImportError:
+            self._file.close()
+            raise
+        if hdf5plugin is None and _ZSTD_FILTER_ID in filters:
             self._file.close()
             raise ImportError(
                 f"{path} is compressed with zstd (HDF5 filter 32015, Audace "
@@ -530,7 +550,19 @@ class _Hdf5Backend:
         # Cached so the shape stays answerable once the handle is gone.
         self._num_lines = int(self._dataset.shape[0])
         self._cursor = 0
-        filters = _filter_ids(self._dataset)
+        self._path = path
+        # One band of chunks (`chunks[0]` whole lines), kept decoded; only
+        # for inviCodec, see `_read_bands`. 0 lines: read straight from h5py.
+        self._band_lines = 0
+        self._band_index = -1
+        self._band = None
+        if _invicodec.filter_of(filters) is not None and self._dataset.chunks:
+            lines = int(self._dataset.chunks[0])
+            line_bytes = self._dataset.dtype.itemsize * int(np.prod(self._dataset.shape[1:]))
+            if lines * line_bytes <= _BAND_LIMIT_BYTES:
+                self._band_lines = lines
+                self._dtype = self._dataset.dtype
+                self._line_shape = self._dataset.shape[1:]
 
         attrs = self._file.attrs
         # The card's time map, when the recorder stamped the file from it
@@ -611,7 +643,15 @@ class _Hdf5Backend:
         self.quantization_max_error_rad = _positive_float_attr(
             attrs, "quantization_max_error_rad"
         )
-        self.compression = _hdf5_compression(filters, self.quantization_step_rad)
+        self.compression = _hdf5_compression(
+            filters, self.quantization_step_rad, _str_attr(attrs, "compression")
+        )
+        # inviCodec Phase rounds every sample, whoever wrote the file.
+        if self.compression == "INVICODEC_PHASE":
+            if self.quantization_step_rad is None:
+                self.quantization_step_rad = _invicodec.PHASE_STEP_RAD
+            if self.quantization_max_error_rad is None:
+                self.quantization_max_error_rad = _invicodec.PHASE_MAX_ERROR_RAD
         # Sub-second and analog-trigger files (Audace-Lib DATA_FORMAT.md
         # §8.3): the card line of the file's first line and the exact
         # duration of its lines (`duration_s` floors to whole seconds and
@@ -653,7 +693,10 @@ class _Hdf5Backend:
         if self.lines_left == 0:
             raise OSError("end of file")
         n = min(n, self.lines_left)
-        out = np.asarray(dataset[self._cursor : self._cursor + n])
+        if self._band_lines:
+            out = self._read_bands(dataset, self._cursor, self._cursor + n)
+        else:
+            out = np.asarray(dataset[self._cursor : self._cursor + n])
         self._cursor += n
         # h5py returns the dataset dtype as-is, which matches the header's
         # sample encoding — the Audace HDF5 writer types it that way. The one
@@ -662,6 +705,46 @@ class _Hdf5Backend:
         # writer stored `int16` + `unsigned = 1` (every file before u16
         # datasets) or `uint16` — the same bits either way.
         return _as_wire_dtype(out, self._header)
+
+    def _read_bands(self, dataset, start: int, stop: int) -> np.ndarray:
+        """Lines ``start .. stop`` of a dataset compressed with inviCodec,
+        every chunk decoded once by a reader that goes forward.
+
+        A chunk holds 128 to 256 lines, and a band of chunks (the whole
+        line, that many times) is larger than the chunk cache of HDF5: read
+        line by line through h5py, each band is decoded again for every line.
+        The bands wholly inside the request go straight into the result; the
+        lines of a band cut by the request come from a copy of that band, kept
+        for the next call. One band is kept, at most ``_BAND_LIMIT_BYTES``.
+        """
+        lines = self._band_lines
+        out = np.empty((stop - start, *self._line_shape), self._dtype)
+        at = start
+        try:
+            while at < stop:
+                index, inside = divmod(at, lines)
+                first = at - inside
+                last = min(first + lines, self._num_lines)
+                if index != self._band_index:
+                    if inside == 0 and last <= stop:
+                        # The last band of the file may be a short one.
+                        end = stop if stop == self._num_lines else stop - stop % lines
+                        dataset.read_direct(out, np.s_[at:end], np.s_[at - start : end - start])
+                        at = end
+                        continue
+                    self._band_index = -1
+                    self._band = dataset[first:last]
+                    self._band_index = index
+                end = min(last, stop)
+                out[at - start : end - start] = self._band[inside : end - first]
+                at = end
+        except OSError as exc:
+            raise OSError(
+                f"{self._path}: lines {start} to {stop - 1} cannot be decoded: a damaged "
+                "file, or one written by a newer version of inviCodec than this "
+                f"invisensing reads ({exc})"
+            ) from exc
+        return out
 
     def rewind(self) -> None:
         self._require_open()
@@ -682,6 +765,8 @@ class _Hdf5Backend:
         # h5py raises on the way out.
         self._file = None
         self._dataset = None
+        self._band = None
+        self._band_index = -1
         if f is not None:
             try:
                 f.close()

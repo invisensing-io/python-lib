@@ -1,0 +1,18 @@
+{
+  "raw.h5": {
+    "compression": "INVICODEC_RAW",
+    "shape": [
+      150,
+      120
+    ],
+    "sha256": "ccc822f32c3e636a4ca9ce01c8da89d1220ac856cd9c81e135b08773bde3f672"
+  },
+  "phase.h5": {
+    "compression": "INVICODEC_PHASE",
+    "shape": [
+      150,
+      120
+    ],
+    "sha256": "d0c268c316c9022fa8d97345e4f0cf61870c379ff519768e6e3aedd234762b14"
+  }
+}

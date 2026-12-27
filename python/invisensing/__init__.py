@@ -61,6 +61,12 @@ can be labelled at its index::
     with File("old/2026-06-01_10-00-00.dat", fiber_group_index=1.4682) as f:
         f.distance             # metres along an SMF-28 fibre at 1550 nm
 
+An HDF5 compressed with inviCodec (``File.compression`` = ``"INVICODEC_RAW"``
+or ``"INVICODEC_PHASE"``) opens like any other, with :class:`File` or, once
+``invisensing`` is imported, with ``h5py`` alone. ``HDF5_PLUGIN_PATH`` is the
+folder of its filter, for the environment variable of that name of the other
+programs that read HDF5 (MATLAB, HDFView, h5dump).
+
 The legacy SDK is preserved verbatim::
 
     import invisensing.File as iFile
@@ -122,11 +128,18 @@ from . import content
 from ._analog import AnalogTrigger
 from ._start_clock import HostClockSync, StartTimeGuard
 from . import _legacy as _legacy_impl
+from . import _invicodec
+
+# From here on h5py reads the HDF5 files compressed with inviCodec, opened
+# with File or directly. A filter that is missing is said at the opening of
+# such a file, not here.
+_invicodec.register()
+HDF5_PLUGIN_PATH = _invicodec.HDF5_PLUGIN_PATH
 
 # Kept in step with pyproject.toml and Cargo.toml by
 # tests/test_version.py — on an isolated site this string is the only
 # way to tell which SDK is installed, so it must not drift again.
-__version__ = "1.8.0"
+__version__ = "1.9.0"
 
 __all__ = [
     "File",
@@ -161,6 +174,7 @@ __all__ = [
     "FIBER_GROUP_INDEX_MAX",
     "group_index_of_light_speed",
     "light_speed_of_group_index",
+    "HDF5_PLUGIN_PATH",
     "content",
     "__version__",
 ]

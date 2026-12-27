@@ -1321,24 +1321,29 @@ class File:
     @property
     def compression(self) -> Optional[str]:
         """The FileWriter ``compression`` an HDF5 was written with:
-        ``"NONE"``, ``"ZSTD"`` (lossless) or ``"ZSTD_LOSSY_1E4"`` (phase
-        rounded, see :attr:`quantization_step_rad`); a filter pipeline no
-        Audace writer makes is named by its filters. ``None`` for DAT, TDMS
-        and SEG-Y, which are never compressed."""
+        ``"NONE"``, ``"INVICODEC_RAW"`` (int16, lossless),
+        ``"INVICODEC_PHASE"`` (phase rounded, see
+        :attr:`quantization_step_rad`), ``"ZSTD"`` (lossless) or
+        ``"ZSTD_LOSSY_1E4"`` (phase rounded likewise). It is read from the
+        filter of the samples: a stream that the recorder's setting does not
+        compress reads ``"NONE"``. A filter pipeline no Audace writer makes
+        is named by its filters. ``None`` for DAT, TDMS and SEG-Y, which are
+        never compressed."""
         return self._compression
 
     @property
     def quantization_step_rad(self) -> Optional[float]:
-        """``ZSTD_LOSSY_1E4`` only: the grid every phase sample was rounded
-        to, in radians (``2⁻¹³``), or ``None`` when the samples are exact
-        (any other file)."""
+        """``INVICODEC_PHASE`` and ``ZSTD_LOSSY_1E4`` only: the grid every
+        phase sample was rounded to, in radians (``2⁻¹³``), or ``None`` when
+        the samples are exact (any other file)."""
         return self._quantization_step_rad
 
     @property
     def quantization_max_error_rad(self) -> Optional[float]:
-        """``ZSTD_LOSSY_1E4`` only: the largest difference, in radians,
-        between a stored phase sample and the acquired one (half the step,
-        ≤ 6.1·10⁻⁵ rad), or ``None`` when the samples are exact."""
+        """``INVICODEC_PHASE`` and ``ZSTD_LOSSY_1E4`` only: the largest
+        difference, in radians, between a stored phase sample and the acquired
+        one (half the step, ≤ 6.1·10⁻⁵ rad), or ``None`` when the samples are
+        exact."""
         return self._quantization_max_error_rad
 
     @property
