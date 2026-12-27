@@ -23,7 +23,7 @@ use std::{env, fs};
 
 const REPOSITORY: &str = "https://github.com/invisensing-io/inviCodecs";
 /// The commit of inviCodecs the plugin is built from.
-const REVISION: &str = "abc8050391a71dc4c94fee6c09db7c5fa20203e3";
+const REVISION: &str = "4bf51c6703c33130980881dbd883816ec234b78d";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
