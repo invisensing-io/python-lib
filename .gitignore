@@ -18,6 +18,8 @@ target/
 # Compiled native extension copied into the package by `maturin develop`
 python/invisensing/*.so
 python/invisensing/*.pyd
+# The HDF5 plugin of inviCodec, copied likewise (built by build.rs)
+python/invisensing/hdf5_plugin/
 
 # IDE / editor
 .vscode/
