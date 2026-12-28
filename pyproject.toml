@@ -109,7 +109,9 @@ include       = [
 exclude       = [
     "tests/output/**",
     "tests/assets/demodulated.dat",
-    "target/**",
+    # From the sdist only: a plain "target/**" also left the plugin out of the
+    # wheels, build.rs writing it in target/release/build/…/out.
+    { path = "target/**", format = "sdist" },
     "Docs/**",
     ".github/**",
     "Doxyfile",
