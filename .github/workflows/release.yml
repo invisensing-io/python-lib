@@ -97,42 +97,54 @@ jobs:
   # `macos-14` is retired: since November 2026 GitHub refuses it ("The
   # configuration 'macos-14-arm64-us-default' is not supported") and the
   # job is cancelled before its first step, which skips the publish job.
+  #
+  # One job for the six Python versions, as on Linux: GitHub hands out few
+  # macOS machines at a time, and one job per version waited for six of them
+  # (11 minutes for v1.8.0, for jobs of one minute). Windows keeps one job per
+  # version: its machines are there at once, and the jobs run side by side.
   build-macos:
-    name: wheels · macos · ${{ matrix.target }} · py${{ matrix.python }}
+    name: wheels · macos · aarch64
     runs-on: macos-15
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [aarch64]
-        python: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python }}
+          # The last one is also `python`.
+          python-version: |
+            3.9
+            3.10
+            3.11
+            3.12
+            3.13
+            3.14
 
-      - name: Build wheel (maturin)
+      - name: Build wheels (maturin)
         uses: PyO3/maturin-action@v1
         with:
-          target: ${{ matrix.target }}
-          args: --release --out dist --interpreter python${{ matrix.python }}
+          target: aarch64
+          args: --release --out dist --interpreter python3.9 python3.10 python3.11 python3.12 python3.13 python3.14
           sccache: true
 
-      - name: The wheel holds the inviCodec HDF5 plugin
+      - name: The wheels hold the inviCodec HDF5 plugin
         shell: bash
         run: python tools/check_wheel.py dist/*.whl
 
-      # With this wheel and h5py from PyPI, on the system it is made for.
-      - name: Read inviCodec files with the wheel
+      # Each wheel with its own Python and h5py from PyPI, on the system it is
+      # made for. A version without its wheel stops here.
+      - name: Read inviCodec files with each wheel
         shell: bash
         run: |
-          python -m pip install --only-binary :all: numpy h5py pytest
-          python -m pip install --no-deps --no-index --find-links dist invisensing
-          python -m pytest tests/test_invicodec.py
+          for v in 3.9 3.10 3.11 3.12 3.13 3.14; do
+            echo "::group::Python $v"
+            "python$v" -m pip install --only-binary :all: numpy h5py pytest
+            "python$v" -m pip install --no-deps --no-index --find-links dist invisensing
+            "python$v" -m pytest tests/test_invicodec.py
+            echo "::endgroup::"
+          done
 
       - uses: actions/upload-artifact@v7
         with:
-          name: wheels-macos-${{ matrix.target }}-py${{ matrix.python }}
+          name: wheels-macos-aarch64
           path: dist/
 
   # ── Windows wheels: x86_64 only, one job per Python version ──
